@@ -870,6 +870,7 @@
             </div>
             <p class="text-sm text-slate-500 mt-0.5"><span class="font-mono">${esc(p.skus.join(', ') || 'sin SKU')}</span>${precioTexto(p.precio)}${stock}</p>
             <p class="text-xs text-slate-400 mt-0.5">${p.fotos} ${p.fotos === 1 ? 'foto' : 'fotos'}${p.variantes ? ` · ${p.variantes} variantes` : ''}${p.codigos.length ? ` · EAN ${esc(p.codigos.join(', '))}` : ''}</p>
+            ${fechaTienda(p.creado) ? `<p class="text-xs text-slate-500 mt-0.5">Cargado el ${fechaCarga(fechaTienda(p.creado))}</p>` : ''}
           </div>
         </div>
         <div class="flex flex-wrap gap-2 mt-3 sm:justify-end">
@@ -888,15 +889,17 @@
     renderEstadoTienda();
 
     const busqueda = normalizar($('#buscar-lista').value.trim());
-    const productos = todos.filter(p => coincide([TN.titulo(p.datos), p.datos.codigo, p.datos.sku, ...TN.skus(p.datos)], busqueda));
+    const rango = rangoFechas();
+    const productos = todos.filter(p => coincide([TN.titulo(p.datos), p.datos.codigo, p.datos.sku, ...TN.skus(p.datos)], busqueda) && enRango(p.creado, rango));
     const deTienda = soloEnTienda(todos)
-      .filter(p => coincide([p.nombre, ...p.skus, ...p.codigos], busqueda))
-      .sort((a, b) => String(b.actualizado).localeCompare(String(a.actualizado)));
+      .filter(p => coincide([p.nombre, ...p.skus, ...p.codigos], busqueda) && enRango(fechaTienda(p.creado), rango))
+      .sort((a, b) => (fechaTienda(b.creado) || 0) - (fechaTienda(a.creado) || 0));
     const cargandoTienda = TN.conectado() && TN.estadoTienda().cargando && !TN.estadoTienda().fecha;
 
     if (!productos.length && !deTienda.length) {
-      $('#lista').innerHTML = busqueda
-        ? `<div class="card text-center py-10"><p class="text-slate-600">No hay productos que coincidan con "${esc($('#buscar-lista').value.trim())}".</p></div>`
+      const motivos = [busqueda && `que coincidan con "${esc($('#buscar-lista').value.trim())}"`, rango && `cargados ${textoRango(rango)}`].filter(Boolean);
+      $('#lista').innerHTML = motivos.length
+        ? `<div class="card text-center py-10"><p class="text-slate-600">No hay productos ${motivos.join(' y ')}.</p></div>`
         : cargandoTienda ? '' : `<div class="card text-center py-10">
         <p class="text-slate-600">Todavía no cargaste productos.</p>
         <button type="button" class="btn-primario mt-4" data-accion="nuevo">Cargar el primero</button></div>`;
@@ -917,6 +920,58 @@
 
   let timerBusqueda;
   $('#buscar-lista').addEventListener('input', () => { clearTimeout(timerBusqueda); timerBusqueda = setTimeout(renderLista, 150); });
+
+  // ---------- Filtro por fecha de carga ----------
+  // Los días se toman en la hora del celular: "Desde" incluye ese día entero y "Hasta" también.
+  const aDia = valor => { const [a, m, d] = valor.split('-').map(Number); return new Date(a, m - 1, d); };
+  const aValor = f => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+  // Tiendanube manda "2026-11-14T12:00:00+0000": se agrega el ":" en la zona para que todos los navegadores la lean.
+  const fechaTienda = f => (f ? Date.parse(String(f).replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) || null : null);
+
+  function rangoFechas() {
+    let desde = $('#fecha-desde').value, hasta = $('#fecha-hasta').value;
+    if (!desde && !hasta) return null;
+    if (desde && hasta && desde > hasta) [desde, hasta] = [hasta, desde];
+    const fin = hasta ? aDia(hasta) : null;
+    if (fin) fin.setDate(fin.getDate() + 1);
+    return { desde: desde ? aDia(desde).getTime() : null, hasta: fin ? fin.getTime() : null, textoDesde: desde, textoHasta: hasta };
+  }
+
+  function enRango(fecha, rango) {
+    if (!rango) return true;
+    if (!fecha) return false;
+    return (rango.desde == null || fecha >= rango.desde) && (rango.hasta == null || fecha < rango.hasta);
+  }
+
+  const fechaCarga = ms => new Date(ms).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
+  const diaCorto = valor => aDia(valor).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
+  function textoRango(r) {
+    if (r.textoDesde && r.textoHasta) return r.textoDesde === r.textoHasta ? `el ${diaCorto(r.textoDesde)}` : `entre el ${diaCorto(r.textoDesde)} y el ${diaCorto(r.textoHasta)}`;
+    return r.textoDesde ? `desde el ${diaCorto(r.textoDesde)}` : `hasta el ${diaCorto(r.textoHasta)}`;
+  }
+
+  function alCambiarFechas() {
+    const hay = $('#fecha-desde').value || $('#fecha-hasta').value;
+    $('#btn-limpiar-fechas').classList.toggle('hidden', !hay);
+    renderLista();
+  }
+  $('#fecha-desde').addEventListener('change', alCambiarFechas);
+  $('#fecha-hasta').addEventListener('change', alCambiarFechas);
+
+  $('#atajos-fecha').addEventListener('click', e => {
+    const b = e.target.closest('[data-rango]');
+    if (!b) return;
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    let desde = new Date(hoy), hasta = new Date(hoy);
+    if (b.dataset.rango === 'ayer') { desde.setDate(desde.getDate() - 1); hasta = new Date(desde); }
+    else if (b.dataset.rango === '7') desde.setDate(desde.getDate() - 6);
+    else if (b.dataset.rango === 'mes') desde.setDate(1);
+    const limpiar = b.dataset.rango === 'limpiar';
+    $('#fecha-desde').value = limpiar ? '' : aValor(desde);
+    $('#fecha-hasta').value = limpiar ? '' : aValor(hasta);
+    alCambiarFechas();
+  });
   $('#btn-actualizar-tienda').addEventListener('click', () => abrirLista({ forzar: true }));
 
   function tarjetaLocal(p) {
@@ -942,6 +997,7 @@
             </div>
             <p class="text-sm text-slate-500 mt-0.5"><span class="font-mono">${esc(d.sku || 'sin SKU')}</span> · ${esc(d.categoria || 'sin categoría')}${precio}</p>
             <p class="text-xs text-slate-400 mt-0.5">${fotosTienda.length} ${fotosTienda.length === 1 ? 'foto' : 'fotos'}${variantes}${d.codigo ? ` · EAN ${esc(d.codigo)}` : ''}${Respaldo.disponible() ? (Respaldo.pendiente(p) ? ' · <span class="text-amber-700">respaldo pendiente</span>' : ' · <span class="text-green-700">respaldado ✓</span>') : ''}</p>
+            ${p.creado ? `<p class="text-xs text-slate-500 mt-0.5">Cargado el ${fechaCarga(p.creado)}</p>` : ''}
             ${p.tnError ? `<p class="text-xs text-red-600 mt-1">No se pudo publicar: ${esc(p.tnError)}</p>` : ''}
           </div>
         </div>
