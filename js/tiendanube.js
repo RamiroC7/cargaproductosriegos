@@ -271,5 +271,11 @@ window.TN = (() => {
   // Todos los datos de un producto de la tienda (para la ventana de detalle).
   const detalleTienda = id => exigir('GET', `/api/tienda-productos?id=${encodeURIComponent(id)}`);
 
-  return { detalleTienda, armarNombre, titulo, armarPayload, armarRegistro, sinEnvio, skus, numero, slug, sugerirCategoria, cargarEstado, estado, conectado, buscarCodigo, publicar, sesion, ingresar, salir, completarConIA, productosTienda, estadoTienda, enTienda };
+  // Borra el producto en Tiendanube y lo saca de la lista en memoria.
+  async function borrarEnTienda(id) {
+    await exigir('DELETE', `/api/productos?id=${encodeURIComponent(id)}`);
+    tienda.productos = tienda.productos.filter(p => p.id !== id);
+  }
+
+  return { borrarEnTienda, detalleTienda, armarNombre, titulo, armarPayload, armarRegistro, sinEnvio, skus, numero, slug, sugerirCategoria, cargarEstado, estado, conectado, buscarCodigo, publicar, sesion, ingresar, salir, completarConIA, productosTienda, estadoTienda, enTienda };
 })();

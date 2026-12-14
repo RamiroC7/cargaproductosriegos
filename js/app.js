@@ -875,6 +875,7 @@
         </div>
         <div class="flex flex-wrap gap-2 mt-3 sm:justify-end">
           <button type="button" class="btn-secundario !py-2 flex-1 sm:flex-none" data-accion="ver-tienda" data-tid="${p.id}">Ver todo</button>
+          <button type="button" class="btn-secundario !py-2 text-red-600" data-accion="borrar-tienda" data-tid="${p.id}">Borrar</button>
         </div>
       </article>`;
   }
@@ -1015,6 +1016,22 @@
     const accion = b.dataset.accion;
     if (accion === 'nuevo') { cargarEnForm(vacio()); mostrarVista('form'); return; }
     if (accion === 'ver-tienda') { verDetalleTienda(Number(b.dataset.tid)); return; }
+    if (accion === 'borrar-tienda') {
+      const id = Number(b.dataset.tid);
+      const nombre = TN.estadoTienda().productos.find(x => x.id === id)?.nombre || 'este producto';
+      if (!confirm(`¿Borrar "${nombre}" de Tiendanube?\n\nSe elimina de la tienda para siempre y no se puede deshacer.`)) return;
+      b.disabled = true;
+      b.textContent = 'Borrando…';
+      try {
+        await TN.borrarEnTienda(id);
+        aviso('Borrado de Tiendanube ✓');
+        await actualizarContador();
+      } catch (err) {
+        aviso(err.message, 'error');
+      }
+      renderLista();
+      return;
+    }
 
     const p = await DB.obtener(b.dataset.id);
     if (!p) return;
@@ -1023,8 +1040,20 @@
       cargarEnForm(p);
       mostrarVista('form');
     } else if (accion === 'borrar') {
-      const extra = p.estado === 'publicado' ? '\n\nSolo se borra de esta lista: en Tiendanube sigue publicado.' : '';
+      const enTn = p.tn?.id;
+      const extra = enTn ? '\n\nTambién se borra de Tiendanube para siempre y no se puede deshacer.' : '';
       if (!confirm(`¿Borrar "${TN.titulo(p.datos) || 'este producto'}"?${extra}`)) return;
+      if (enTn) {
+        b.disabled = true;
+        b.textContent = 'Borrando…';
+        try {
+          await TN.borrarEnTienda(enTn);
+        } catch (err) {
+          aviso(`No se borró: ${err.message}`, 'error');
+          renderLista();
+          return;
+        }
+      }
       await Respaldo.marcarBorrado(p).catch(() => {});
       await DB.borrar(p.id);
       if (actual?.id === p.id) cargarEnForm(vacio());

@@ -16,7 +16,23 @@ async function idCategoria(nombre) {
   return nueva.id;
 }
 
+// DELETE /api/productos?id=123 → borra el producto de Tiendanube (si ya no existe, también da ok).
+async function borrar(req, res) {
+  if (!preparar(req, res, 'DELETE')) return;
+  try {
+    const id = String(req.query.id || '').replace(/\D/g, '');
+    if (!id) return res.status(400).json({ error: 'Falta el producto.' });
+    await tn('DELETE', `/products/${id}`).catch(e => {
+      if (e.status !== 404) throw e;
+    });
+    res.status(200).json({ ok: true, id: Number(id) });
+  } catch (e) {
+    responderError(res, e);
+  }
+}
+
 module.exports = async (req, res) => {
+  if (req.method === 'DELETE') return borrar(req, res);
   if (!preparar(req, res)) return;
   try {
     const { producto, categoria } = req.body || {};
