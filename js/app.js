@@ -739,7 +739,11 @@
 
   let ultimoGuardado = null; // datos del último producto, para "Cargar uno parecido"
 
+  let publicando = false; // evita que un doble toque publique el producto dos veces
+
   async function guardarYPublicar() {
+    if (publicando) return;
+    publicando = true;
     try {
       completarSkus();
       const errores = await validar();
@@ -787,6 +791,8 @@
     } catch (errInesperado) {
       setEstado('inicial');
       aviso('Ocurrió un error al intentar guardar: ' + (errInesperado.message || errInesperado), 'error');
+    } finally {
+      publicando = false;
     }
   }
 
